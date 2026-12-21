@@ -18,7 +18,7 @@ function movList(){
   const rows=shown.map(m=>{
     const path=[m.from&&wallet(m.from).name,m.to&&wallet(m.to).name].filter(Boolean).join(' → ');
     const acts=m.payslipId?'<div class="mu">Se edita o elimina desde Nómina.</div>':!MNAMES[m.type]?`<div class="acts">${btn('Eliminar','del','moves|'+m.id)}</div>`:`<div class="acts">${btn('Editar','editMove',m.id)}${btn('Eliminar','del','moves|'+m.id)}</div>`;
-    return item(m.note||m.category||ALLN[m.type],`${m.date} · ${ALLN[m.type]} · ${path}`,`<b>${fmt(m.amount,movCur(m))}</b>`,acts)}).join('');
+    const sg=m.type==='ingreso'||m.type==='rescateInv'?['ok','+']:m.type==='transfer'?['','']:['bad','−'];return item(m.note||m.category||ALLN[m.type],`${m.date} · ${ALLN[m.type]} · ${path}`,`<b class="${sg[0]}">${sg[1]}${fmt(m.amount,movCur(m))}</b>`,acts,ic(m.category&&ICONS[m.category]?m.category:m.type))}).join('');
   return `<h2>Resumen${mall?'':' del mes'}</h2><div class="grid">${sums}</div><h2>${list.length} movimiento${list.length===1?'':'s'}</h2>`
     +(rows||empty('No hay movimientos con estos filtros.'))+(list.length>shown.length?'<p class="mu">Se muestran los primeros 200. Usa la búsqueda para acotar.</p>':'');
 }

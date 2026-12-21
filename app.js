@@ -77,7 +77,9 @@ const empty=t=>`<div class="card mu">${t}</div>`;
 const head=(t,list)=>`<h2>${t}${btn('+ Añadir','new',list,'sm')}</h2>`;
 const editBtns=(l,id)=>btn('Editar','edit',l+'|'+id)+btn('Eliminar','del',l+'|'+id);
 const bar=(v,max,warn)=>{const p=max>0?v/max*100:0;return `<div class="bar"><i class="${warn&&p>warn?'over':''}" style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`};
-const item=(title,sub,right,extra='')=>`<div class="card"><div class="row"><div><b>${esc(title)}</b><div class="mu">${esc(sub)}</div></div><div class="r">${right}</div></div>${extra}</div>`;
+const ICONS={'Cuenta de ahorro':'🏦','Cuenta corriente':'🏛️','Efectivo':'💵','Otra':'👛','Alimentación':'🍽️','Vivienda':'🏠','Servicios':'💡','Transporte':'🚌','Combustible':'⛽','Salud':'🩺','Educación':'🎓','Familia':'👨‍👩‍👧','Entretenimiento':'🎬','Compras':'🛍️','Intereses y cargos':'🧾','Otros':'🧩',ingreso:'💰',gasto:'🧾',transfer:'🔁',pagoTarjeta:'💳',pagoPrestamo:'🏦',aporteInv:'📈',rescateInv:'📉',fijo:'🗓️',meta:'🎯'};
+const ic=k=>`<div class="ic" aria-hidden="true">${ICONS[k]||'💠'}</div>`;
+const item=(title,sub,right,extra='',icon='')=>`<div class="card item"><div class="row">${icon}<div class="grow"><b>${esc(title)}</b><div class="mu">${esc(sub)}</div></div><div class="r">${right}</div></div>${extra}</div>`;
 
 const views={
 home(){
@@ -87,8 +89,6 @@ home(){
   if(db.payslips.length)h+='<div class="card mu">El patrimonio incluye ahorros y préstamo de la cooperativa según tus volantes. Esos ahorros no cuentan como dinero disponible.</div>';
   const stale=!db.lastBackup||daysTo(db.lastBackup)<-7;
   if(stale&&(db.accounts.length||db.moves.length||db.payslips.length))h+=`<div class="card"><b>Haz un respaldo</b><div class="mu">Si se borran los datos del navegador, pierdes tu información.</div><div class="acts">${btn('Respaldar ahora','backup','','sm')}</div></div>`;
-  h+='<h2>Patrimonio neto</h2><div class="grid">'+[['DOP',D],['USD',U]].map(([c,t])=>`<div class="card"><div class="mu">En ${sym[c]}</div><b class="${t.net<0?'bad':''}">${fmt(t.net,c)}</b></div>`).join('')+'</div>';
-  if(db.rate)h+=`<div class="card" style="margin-top:8px"><div class="mu">Total estimado (tasa ${db.rate})</div><div class="big">${fmt(D.net+U.net*db.rate,'DOP')}</div></div>`;
   h+='<h2>Detalle</h2>'+rows.map(([n,k])=>`<div class="card row"><span>${n}</span><div class="r">${fmt(D[k],'DOP')}<br>${fmt(U[k],'USD')}</div></div>`).join('');
   h+='<h2>Disponible sin tocar metas</h2><div class="card">'+['DOP','USD'].map(c=>{const t=totals(c),v=t.cash-t.goals;return `<div class="${v<0?'bad':''}">${fmt(v,c)}</div>`}).join('')+'<div class="mu">Cuentas y efectivo menos lo apartado. No descuenta deudas ni pagos pendientes.</div></div>';
   const up=upcoming();
@@ -96,11 +96,11 @@ home(){
   return h;
 },
 accounts(){
-  return head('Cuentas y efectivo','accounts')+(db.accounts.map(a=>item(a.name,[a.kind,a.bank,a.last4&&'•••• '+a.last4].filter(Boolean).join(' · '),`<b>${fmt(accBal(a),a.cur)}</b>`,`<div class="acts">${editBtns('accounts',a.id)}</div>`)).join('')||empty('Empieza añadiendo tus cuentas y tu efectivo.'))
+  return head('Cuentas y efectivo','accounts')+(db.accounts.map(a=>item(a.name,[a.kind,a.bank,a.last4&&'•••• '+a.last4].filter(Boolean).join(' · '),`<b>${fmt(accBal(a),a.cur)}</b>`,`<div class="acts">${editBtns('accounts',a.id)}</div>`,ic(a.kind))).join('')||empty('Empieza añadiendo tus cuentas y tu efectivo.'))
   +head('Tarjetas de crédito','cards')+(db.cards.map(c=>{
     const parts=['DOP','USD'].map(k=>{const lim=k==='DOP'?c.limitDOP:c.limitUSD,d=cardDebt(c,k);if(!lim&&Math.abs(d)<.005)return '';
       return `<div style="margin-top:8px">Debes <b>${fmt(d,k)}</b>${lim?bar(d,lim,30)+`<div class="mu">Usado ${(Math.max(0,d)/lim*100).toFixed(0)}% de ${fmt(lim,k)} · Disponible ${fmt(lim-d,k)}</div>`:''}</div>`}).join('');
-    return item(c.name,[c.bank,c.last4&&'•••• '+c.last4].filter(Boolean).join(' · '),`<div class="mu">Corte: día ${c.cut}<br>Pago: día ${c.due}</div>`,parts+(typeof cardExtra==='function'?cardExtra(c):'')+`<div class="acts">${editBtns('cards',c.id)}</div>`)}).join('')||empty('Sin tarjetas.'))
+    return `<div class="card ccard"><div class="cc-top"><div><b>${esc(c.name)}</b><div class="cc-sub">${esc([c.bank,c.last4&&'•••• '+c.last4].filter(Boolean).join(' · '))}</div></div><div class="cc-chip" aria-hidden="true"></div></div><div class="cc-dates">Corte: día ${c.cut} · Pago: día ${c.due}</div></div><div class="card cc-body">${parts}${typeof cardExtra==='function'?cardExtra(c):''}<div class="acts">${editBtns('cards',c.id)}</div></div>`}).join('')||empty('Sin tarjetas.'))
   +head('Certificados financieros','certs')+(db.certs.map(c=>item(c.name,`${c.bank} · ${c.rate}% anual${c.end?' · vence '+c.end:''}`,`<b>${fmt(c.amount,c.cur)}</b>`,`<div class="mu">Interés mensual estimado${c.tax?' (neto)':''}: ${fmt(certInterest(c),c.cur)}. </div>${typeof certExtra==='function'?certExtra(c):''}<div class="acts">${editBtns('certs',c.id)}</div>`)).join('')||empty('Sin certificados.'))
   +(typeof fundsSection==='function'?fundsSection():'')+head('Préstamos','loans')+(db.loans.map(l=>item(l.name,`Cuota ${fmt(l.payment,l.cur)} · día ${l.day}`,`<div class="mu">Pendiente</div><b>${fmt(loanBal(l),l.cur)}</b>`,(typeof loanExtra==='function'?loanExtra(l):'')+`<div class="acts">${editBtns('loans',l.id)}</div>`)).join('')||empty('Sin préstamos.'));
 },
@@ -116,7 +116,7 @@ moves(){
 goals(){
   return head('Metas de ahorro','goals')+(db.goals.map(g=>{const s=goalSaved(g),left=Math.max(0,g.target-s);
     const plan=!left?'¡Meta cumplida!':g.date<today()?`Fecha vencida. Faltan ${fmt(left,g.cur)}`:`Faltan ${fmt(left,g.cur)}. Aparta ${fmt(left/monthsLeft(g.date),g.cur)} al mes.`;
-    return item(g.name,'Fecha: '+g.date,`<b>${(s/g.target*100).toFixed(0)}%</b>`,bar(s,g.target)+`<div>${fmt(s,g.cur)} de ${fmt(g.target,g.cur)}</div><div class="mu">${plan}</div><div class="acts">${btn('Apartar / retirar','deposit',g.id,'sm')}${editBtns('goals',g.id)}</div>`)}).join('')||empty('Crea tu primera meta, por ejemplo un fondo de emergencia.'))
+    const pc=Math.max(0,Math.min(100,s/g.target*100));return item(g.name,'Fecha: '+g.date,`<b>${(s/g.target*100).toFixed(0)}%</b>`,bar(s,g.target)+`<div>${fmt(s,g.cur)} de ${fmt(g.target,g.cur)}</div><div class="mu">${plan}</div><div class="acts">${btn('Apartar / retirar','deposit',g.id,'sm')}${editBtns('goals',g.id)}</div>`,`<div class="ring" style="--p:${pc}"><span>${pc.toFixed(0)}%</span></div>`)}).join('')||empty('Crea tu primera meta, por ejemplo un fondo de emergencia.'))
   +'<p class="mu">Apartar no mueve dinero entre cuentas: solo reserva una parte de lo que ya tienes. Si lo transfieres a otra cuenta, registra además la transferencia.</p>';
 },
 more(){
@@ -124,8 +124,8 @@ more(){
   return head('Presupuesto de este mes','budgets')+(db.budgets.map(b=>{
     let missing=false;
     const spent=sum(db.moves.filter(m=>m.type==='gasto'&&m.date.startsWith(ym)&&m.category===b.category).map(m=>{const v=conv(m.amount,wallet(m.from).cur,b.cur);if(v===null){missing=true;return 0}return v}));
-    return item(b.category,`${fmt(spent,b.cur)} de ${fmt(b.amount,b.cur)}`,`<b class="${spent>b.amount?'bad':''}">${(spent/b.amount*100).toFixed(0)}%</b>`,bar(spent,b.amount,80)+(missing?'<div class="bad">Hay gastos en otra moneda sin contar: configura la tasa.</div>':'')+`<div class="acts">${editBtns('budgets',b.id)}</div>`)}).join('')||empty('Sin presupuestos.'))
-  +head('Pagos fijos','fixed')+(db.fixed.map(f=>item(f.name,`Día ${f.day} de cada mes`,fmt(f.amount,f.cur),`<div class="acts">${f.paid===ym?'<span class="ok">Pagado este mes</span>':btn('Pagar','payFixed',f.id,'sm')}${editBtns('fixed',f.id)}</div>`)).join('')||empty('Luz, internet, seguros, suscripciones...'))
+    return item(b.category,`${fmt(spent,b.cur)} de ${fmt(b.amount,b.cur)}`,`<b class="${spent>b.amount?'bad':''}">${(spent/b.amount*100).toFixed(0)}%</b>`,bar(spent,b.amount,80)+(missing?'<div class="bad">Hay gastos en otra moneda sin contar: configura la tasa.</div>':'')+`<div class="acts">${editBtns('budgets',b.id)}</div>`,ic(b.category))}).join('')||empty('Sin presupuestos.'))
+  +head('Pagos fijos','fixed')+(db.fixed.map(f=>item(f.name,`Día ${f.day} de cada mes`,fmt(f.amount,f.cur),`<div class="acts">${f.paid===ym?'<span class="ok">Pagado este mes</span>':btn('Pagar','payFixed',f.id,'sm')}${editBtns('fixed',f.id)}</div>`,ic('fijo'))).join('')||empty('Luz, internet, seguros, suscripciones...'))
   +'<p class="mu">No repitas aquí las cuotas de tus préstamos ni los pagos de tarjetas.</p>'
   +`<h2>Tasa del dólar</h2><div class="card">${db.rate?'RD$ '+db.rate+' por US$ 1':'Sin configurar'}<div class="mu">La escribes tú; se usa para totales y presupuestos estimados.</div><div class="acts">${btn('Cambiar','rate')}</div></div>`
   +`<h2>Respaldo</h2><div class="card"><div class="mu">Último: ${esc(db.lastBackup||'nunca')}. ${typeof secEnabled==='function'&&secEnabled()?'El archivo se cifra con tu PIN.':'El archivo no va cifrado: guárdalo en un lugar privado.'}</div><div class="acts">${btn('Exportar respaldo','backup','','sm')}${btn('Restaurar','restore')}</div><input type="file" id="file" accept=".json,application/json" hidden></div>`;

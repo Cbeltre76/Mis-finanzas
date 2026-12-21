@@ -105,7 +105,9 @@ LEC.parseFondo=lines=>{
   if(d.to){const [y,m]=d.to.split('-').map(Number);d.from=LEC.iso(y,m,1)}
   const i=N.findIndex(s=>/valorcuotaacierre/.test(s));
   if(i>=0)for(let k=i+1;k<Math.min(L.length,i+5);k++){const a=[...L[k].matchAll(/(\d{1,3}(?:,\d{3})*\.\d{4,6})/g)].map(m=>Number(m[1].replace(/,/g,'')));if(a.length>=2){d.unitEnd=a[0];d.unitStart=a[1];break}}
-  const nm=/fondomutuo[^\n]*?-(.+)/.exec(all);d.name=nm?nm[1]:'';
+  const fl=L.find(x=>/fondomutuo/.test(LEC.S(x)));
+  d.name=fl&&/-/.test(fl)?fl.split(/\s*-\s*/).pop().replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚ])/g,'$1 $2').replace(/([A-Z]{2,})([A-Z][a-záéíóú])/g,'$1 $2').trim():'';
+  d.cur=/us\$/.test(N.slice(0,6).join(' '))&&!/rd\$/.test(N.slice(0,6).join(' '))?'USD':'DOP';
   if(!d.to||d.unitEnd===undefined)w.push('No pude leer la fecha o el valor de la cuota. Complétalos a mano.');
   return {type:'fondo',data:d,warnings:w};
 };
@@ -233,34 +235,55 @@ function reviewSlip(it){
     db.payslips=db.payslips.concat({id:uid(),...p});report.push(`Volante ${esc(it.name)}: añadido.`);setTimeout(reviewNext,250);
   });
 }
+const NEW='__new__';
+const dayOf=iso=>iso?Number(iso.slice(8,10)):'';
 function reviewStmt(it){
-  if(!db.cards.length){report.push(`Estado ${esc(it.name)}: primero crea la tarjeta en Cuentas.`);return reviewNext()}
-  const d={...it.data},card=db.cards.find(c=>c.last4&&c.last4===d.last4)||db.cards[0];d.card=card.id;
+  const d={...it.data},match=d.last4&&db.cards.find(c=>c.last4===d.last4);
+  d.card=match?match.id:(db.cards.length&&!d.last4?db.cards[0].id:NEW);
+  d.newName=d.last4?'Tarjeta •••• '+d.last4:'Tarjeta nueva';d.newBank='';
   const m=k=>F(k,{prev:'Balance al corte anterior',purchases:'Compras y retiros',payments:'Pagos realizados',interest:'Intereses',fees:'Cargos',balance:'Balance al corte',minPay:'Pago mínimo'}[k],'money');
-  ask('Revisar estado: '+it.name,[F('n','Leído de: '+esc(it.name)+'. Compara cada cifra con tu estado.','note'),wnote(it.warnings),
-    F('card','Tarjeta','select',{options:db.cards.map(c=>[c.id,c.name])}),F('cur','Moneda','select',{options:[['DOP','RD$'],['USD','US$']]}),
+  const crea=d.card===NEW?F('n2','<b>Esta tarjeta aún no existe en la app.</b> Se creará sola con los datos del estado: límite, día de corte, día de pago y como deuda inicial el balance al corte. Solo ponle un nombre.','note'):null;
+  ask('Revisar estado: '+it.name,[F('n','Leído de: '+esc(it.name)+'. Compara cada cifra con tu estado.','note'),crea,wnote(it.warnings),
+    F('card','Tarjeta','select',{options:db.cards.map(c=>[c.id,c.name]).concat([[NEW,'➕ Crear tarjeta nueva con estos datos']])}),
+    F('newName','Nombre si es tarjeta nueva','text',{optional:true}),F('newBank','Banco si es tarjeta nueva (opcional)','text',{optional:true}),
+    F('cur','Moneda','select',{options:[['DOP','RD$'],['USD','US$']]}),
     F('from','Período desde','date'),F('to','Fecha de corte','date'),F('due','Fecha límite de pago','date'),
     m('prev'),m('purchases'),m('payments'),m('interest'),m('fees'),m('balance'),m('minPay'),
     F('limit','Límite aprobado','money',{optional:true}),F('avg','Balance promedio diario','money',{optional:true}),F('finance','Interés si financia este mes','money',{optional:true}),F('rate','Tasa anual (%)','money',{optional:true}),F('cashback','Cashback','money',{optional:true})].filter(Boolean),d,v=>{
-    const rec={id:uid(),cardId:v.card,...pick(v,STMT_KEYS)};
+    let card=null;
+    if(v.card===NEW){
+      const k=v.cur==='USD'?'USD':'DOP',nm=(v.newName||'').trim()||'Tarjeta nueva';
+      card={id:uid(),name:nm,bank:(v.newBank||'').trim(),last4:d.last4||'',limitDOP:0,debtDOP:0,limitUSD:0,debtUSD:0,cut:dayOf(v.to)||1,due:dayOf(v.due)||1};
+      card['limit'+k]=Number(v.limit)||0;card['debt'+k]=Number(v.balance)||0;
+      if(!card.last4)delete card.last4;if(!card.bank)delete card.bank;
+      db.cards.push(card);
+    }
+    const rec={id:uid(),cardId:card?card.id:v.card,...pick(v,STMT_KEYS)};
     Object.keys(rec).forEach(k=>{if(rec[k]==='')delete rec[k]});
-    const e=stmtError(rec,null);if(e)return e;
-    db.stmts.push(rec);report.push(`Estado ${esc(it.name)}: añadido.`);setTimeout(reviewNext,250);
+    const e=stmtError(rec,null);if(e){if(card)db.cards.pop();return e}
+    db.stmts.push(rec);report.push(`Estado ${esc(it.name)}: añadido${card?` y creé la tarjeta “${esc(card.name)}”`:''}.`);setTimeout(reviewNext,250);
   });
 }
 function reviewFund(it){
-  if(!db.funds.length){report.push(`Ficha ${esc(it.name)}: primero crea el fondo en Cuentas.`);return reviewNext()}
-  const d={...it.data},fund=db.funds.find(f=>d.name&&LEC.S(f.name).includes(LEC.S(d.name)))||db.funds[0];
-  const prev=db.fundSnaps.filter(s=>s.fundId===fund.id).sort((a,b)=>a.to<b.to?-1:1).pop();
-  const vals={fund:fund.id,from:d.from,to:d.to,prev:prev?prev.balance:0,contrib:0,redeem:0,tax:0,units:prev&&prev.units!==undefined?prev.units:'',unitStart:d.unitStart,unitEnd:d.unitEnd};
-  ask('Revisar ficha del fondo: '+it.name,[F('n','Esta ficha trae el valor de la cuota del mes, no tu saldo personal. Pon las cuotas que tienes al cierre (de tu estado del fondo) y el saldo y el rendimiento se calculan solos.','note'),wnote(it.warnings),
-    F('fund','Fondo','select',{options:db.funds.map(f=>[f.id,f.name])}),F('from','Período desde','date'),F('to','Fecha de corte','date'),
+  const d={...it.data},match=d.name&&db.funds.find(f=>LEC.S(f.name).includes(LEC.S(d.name))||LEC.S(d.name).includes(LEC.S(f.name)));
+  const fund=match||(!d.name&&db.funds[0])||null;
+  const prev=fund&&db.fundSnaps.filter(s=>s.fundId===fund.id).sort((a,b)=>a.to<b.to?-1:1).pop();
+  const vals={fund:fund?fund.id:NEW,newName:d.name||'Fondo nuevo',from:d.from,to:d.to,prev:prev?prev.balance:0,contrib:0,redeem:0,tax:0,units:prev&&prev.units!==undefined?prev.units:'',unitStart:d.unitStart,unitEnd:d.unitEnd};
+  const nuevo=vals.fund===NEW;
+  ask('Revisar ficha del fondo: '+it.name,[F('n','Esta ficha trae el valor de la cuota del mes, no tu saldo personal. Pon las cuotas que tienes al cierre (de tu estado del fondo) y el saldo y el rendimiento se calculan solos.','note'),
+    nuevo?F('n2','<b>Este fondo aún no existe en la app.</b> Se creará solo con el nombre de la ficha. Si es tu primer estado, pon tu saldo anterior (o 0) y tus aportes del mes.','note'):null,wnote(it.warnings),
+    F('fund','Fondo','select',{options:db.funds.map(f=>[f.id,f.name]).concat([[NEW,'➕ Crear fondo nuevo con esta ficha']])}),
+    F('newName','Nombre si es fondo nuevo','text',{optional:true}),
+    F('from','Período desde','date'),F('to','Fecha de corte','date'),
     F('prev','Saldo anterior','money'),F('contrib','Aportes del mes','money'),F('redeem','Rescates del mes','money'),F('tax','Retención / impuestos','money'),
     F('units','Cuotas que tienes al cierre','positive'),F('unitStart','Valor de la cuota al inicio','positive'),F('unitEnd','Valor de la cuota al cierre','positive')].filter(Boolean),vals,v=>{
+    let nf=null;
+    if(v.fund===NEW){nf={id:uid(),name:(v.newName||'').trim()||'Fondo nuevo',cur:d.cur||'DOP'};db.funds.push(nf)}
+    const fid=nf?nf.id:v.fund,fcur=(nf||db.funds.find(f=>f.id===fid)||{}).cur;
     const balance=LEC.r2(v.units*v.unitEnd),yld=LEC.r2(balance-v.prev-v.contrib+v.redeem+v.tax);
-    const rec={id:uid(),fundId:v.fund,from:v.from,to:v.to,prev:v.prev,contrib:v.contrib,redeem:v.redeem,yield:yld,tax:v.tax,balance,unitStart:v.unitStart,unitEnd:v.unitEnd,units:v.units};
-    const e=snapError(rec,null);if(e)return e;
-    db.fundSnaps.push(rec);report.push(`Ficha ${esc(it.name)}: añadida (rendimiento calculado ${fmt(yld,fund.cur)}).`);setTimeout(reviewNext,250);
+    const rec={id:uid(),fundId:fid,from:v.from,to:v.to,prev:v.prev,contrib:v.contrib,redeem:v.redeem,yield:yld,tax:v.tax,balance,unitStart:v.unitStart,unitEnd:v.unitEnd,units:v.units};
+    const e=snapError(rec,null);if(e){if(nf)db.funds.pop();return e}
+    db.fundSnaps.push(rec);report.push(`Ficha ${esc(it.name)}: añadida${nf?` y creé el fondo “${esc(nf.name)}”`:''} (rendimiento calculado ${fmt(yld,fcur)}).`);setTimeout(reviewNext,250);
   });
 }
 async function readFiles(files){

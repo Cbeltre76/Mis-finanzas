@@ -1,5 +1,5 @@
 /* ===== Mejoras de uso: compartir respaldo, ocultar montos, accesos rápidos, instalación ===== */
-const APP_VERSION='12';
+const APP_VERSION='13';
 /* Compartir (Drive, WhatsApp, correo...) o descargar. Devuelve true si el archivo salió de la app. */
 async function shareOrDownload(name,text,mime='application/json'){
   try{
